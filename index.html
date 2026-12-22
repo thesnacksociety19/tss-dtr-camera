@@ -1,0 +1,259 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Snack Society - DTR Camera</title>
+
+  <style>
+    :root {
+      --brown-dark: #35170D;
+      --chocolate: #713719;
+      --caramel: #D99A36;
+      --cream: #FFF1D5;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      padding: 24px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--cream);
+      color: var(--brown-dark);
+      font-family: Arial, sans-serif;
+    }
+
+    .camera-card {
+      width: 100%;
+      max-width: 440px;
+      padding: 24px;
+      background: white;
+      border-radius: 18px;
+      box-shadow: 0 8px 30px #35170D18;
+      text-align: center;
+    }
+
+    .brand {
+      margin-bottom: 22px;
+    }
+
+    .brand h1 {
+      font-size: 21px;
+      letter-spacing: 1px;
+    }
+
+    .brand p {
+      margin-top: 5px;
+      color: #8B7769;
+      font-size: 13px;
+    }
+
+    .camera-frame {
+      overflow: hidden;
+      width: 100%;
+      aspect-ratio: 4 / 5;
+      background: #211711;
+      border-radius: 14px;
+    }
+
+    video,
+    canvas {
+      display: none;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    video.active,
+    canvas.active {
+      display: block;
+    }
+
+    .message {
+      min-height: 42px;
+      margin: 16px 0;
+      color: #713719;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 10px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--chocolate);
+      color: white;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      background: var(--cream);
+      color: var(--brown-dark);
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    .footer {
+      margin-top: 22px;
+      color: #8B7769;
+      font-size: 11px;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+
+<body>
+
+  <main class="camera-card">
+
+    <header class="brand">
+      <h1>THE SNACK SOCIETY</h1>
+      <p>Good Food • Good Company</p>
+    </header>
+
+    <div class="camera-frame">
+      <video id="cameraVideo" autoplay playsinline></video>
+      <canvas id="cameraCanvas"></canvas>
+    </div>
+
+    <p id="cameraMessage" class="message">
+      Camera is ready to start.
+    </p>
+
+    <button id="startCameraButton">
+      Open Camera
+    </button>
+
+    <button id="captureButton" hidden>
+      Capture Photo
+    </button>
+
+    <button id="retakeButton" class="secondary" hidden>
+      Retake Photo
+    </button>
+
+    <button id="stopCameraButton" class="secondary" hidden>
+      Close Camera
+    </button>
+
+    <footer class="footer">
+      The Snack Society · Good Food · Good Company · Est. 2026
+      <br>
+      Copyright © 2026 CentroZone Creates. All Rights Reserved.
+    </footer>
+
+  </main>
+
+  <script>
+    const video = document.getElementById("cameraVideo");
+    const canvas = document.getElementById("cameraCanvas");
+    const message = document.getElementById("cameraMessage");
+
+    const startButton = document.getElementById("startCameraButton");
+    const captureButton = document.getElementById("captureButton");
+    const retakeButton = document.getElementById("retakeButton");
+    const stopButton = document.getElementById("stopCameraButton");
+
+    let cameraStream = null;
+
+    function stopCamera() {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(track => track.stop());
+        cameraStream = null;
+      }
+
+      video.srcObject = null;
+    }
+
+    startButton.addEventListener("click", async () => {
+      try {
+        message.textContent = "Requesting camera access...";
+
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user"
+          },
+          audio: false
+        });
+
+        video.srcObject = cameraStream;
+        video.classList.add("active");
+        canvas.classList.remove("active");
+
+        startButton.hidden = true;
+        captureButton.hidden = false;
+        stopButton.hidden = false;
+
+        message.textContent = "Camera connected successfully.";
+
+      } catch (error) {
+        console.error(error);
+
+        message.textContent =
+          "Camera error: " + error.name + " - " + error.message;
+      }
+    });
+
+    captureButton.addEventListener("click", () => {
+      if (!cameraStream) return;
+
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      const context = canvas.getContext("2d");
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      stopCamera();
+
+      video.classList.remove("active");
+      canvas.classList.add("active");
+
+      captureButton.hidden = true;
+      retakeButton.hidden = false;
+
+      message.textContent = "Photo captured. You can retake it.";
+
+    });
+
+    retakeButton.addEventListener("click", () => {
+      canvas.classList.remove("active");
+      retakeButton.hidden = true;
+      startButton.hidden = false;
+
+      message.textContent = "Open the camera to take another photo.";
+    });
+
+    stopButton.addEventListener("click", () => {
+      stopCamera();
+
+      video.classList.remove("active");
+      canvas.classList.remove("active");
+
+      startButton.hidden = false;
+      captureButton.hidden = true;
+      retakeButton.hidden = true;
+      stopButton.hidden = true;
+
+      message.textContent = "Camera closed.";
+    });
+
+    window.addEventListener("pagehide", stopCamera);
+  </script>
+
+</body>
+</html>
