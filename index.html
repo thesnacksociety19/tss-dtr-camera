@@ -80,7 +80,7 @@
     .message {
       min-height: 42px;
       margin: 16px 0;
-      color: #713719;
+      color: var(--chocolate);
       font-size: 14px;
       line-height: 1.5;
     }
@@ -108,6 +108,10 @@
       cursor: not-allowed;
     }
 
+    [hidden] {
+      display: none !important;
+    }
+
     .footer {
       margin-top: 22px;
       color: #8B7769;
@@ -118,7 +122,6 @@
 </head>
 
 <body>
-
   <main class="camera-card">
 
     <header class="brand">
@@ -127,7 +130,7 @@
     </header>
 
     <div class="camera-frame">
-      <video id="cameraVideo" autoplay playsinline></video>
+      <video id="cameraVideo" autoplay playsinline muted></video>
       <canvas id="cameraCanvas"></canvas>
     </div>
 
@@ -147,7 +150,11 @@
       Retake Photo
     </button>
 
-    <button id="stopCameraButton" class="secondary" hidden>
+    <button id="sendPhotoButton" hidden>
+      Use This Picture
+    </button>
+
+    <button id="closeCameraButton" class="secondary">
       Close Camera
     </button>
 
@@ -167,9 +174,13 @@
     const startButton = document.getElementById("startCameraButton");
     const captureButton = document.getElementById("captureButton");
     const retakeButton = document.getElementById("retakeButton");
-    const stopButton = document.getElementById("stopCameraButton");
+    const sendPhotoButton = document.getElementById("sendPhotoButton");
+    const closeButton = document.getElementById("closeCameraButton");
+
+    const PARENT_ORIGIN = "https://script.google.com";
 
     let cameraStream = null;
+    let capturedPhoto = null;
 
     function stopCamera() {
       if (cameraStream) {
@@ -180,43 +191,86 @@
       video.srcObject = null;
     }
 
+    function showMessage(text) {
+      message.textContent = text;
+    }
+
     startButton.addEventListener("click", async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showMessage("Camera is not supported by this browser.");
+        return;
+      }
+
       try {
-        message.textContent = "Requesting camera access...";
+        startButton.disabled = true;
+        showMessage("Requesting camera access...");
 
         cameraStream = await navigator.mediaDevices.getUserMedia({
           video: {
-            facingMode: "user"
+            facingMode: "user",
+            width: { ideal: 1280 },
+            height: { ideal: 1280 }
           },
           audio: false
         });
 
         video.srcObject = cameraStream;
+        await video.play();
+
         video.classList.add("active");
         canvas.classList.remove("active");
 
         startButton.hidden = true;
         captureButton.hidden = false;
-        stopButton.hidden = false;
 
-        message.textContent = "Camera connected successfully.";
+        showMessage("Camera connected. Position your face and take a picture.");
 
       } catch (error) {
-        console.error(error);
+        stopCamera();
+        startButton.disabled = false;
 
-        message.textContent =
-          "Camera error: " + error.name + " - " + error.message;
+        showMessage(
+          "Camera error: " + error.name + " - " + error.message
+        );
       }
     });
 
     captureButton.addEventListener("click", () => {
-      if (!cameraStream) return;
+      if (!cameraStream || !video.videoWidth) {
+        showMessage("Camera is not ready.");
+        return;
+      }
 
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      const size = 900;
+
+      canvas.width = size;
+      canvas.height = size;
 
       const context = canvas.getContext("2d");
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const cropSize = Math.min(video.videoWidth, video.videoHeight);
+      const cropX = (video.videoWidth - cropSize) / 2;
+      const cropY = (video.videoHeight - cropSize) / 2;
+
+      context.save();
+      context.translate(size, 0);
+      context.scale(-1, 1);
+
+      context.drawImage(
+        video,
+        cropX,
+        cropY,
+        cropSize,
+        cropSize,
+        0,
+        0,
+        size,
+        size
+      );
+
+      context.restore();
+
+      capturedPhoto = canvas.toDataURL("image/jpeg", 0.85);
 
       stopCamera();
 
@@ -225,35 +279,55 @@
 
       captureButton.hidden = true;
       retakeButton.hidden = false;
+      sendPhotoButton.hidden = false;
 
-      message.textContent = "Photo captured. You can retake it.";
-
+      showMessage("Review your picture before sending it back.");
     });
 
     retakeButton.addEventListener("click", () => {
+      capturedPhoto = null;
+
       canvas.classList.remove("active");
       retakeButton.hidden = true;
-      startButton.hidden = false;
+      sendPhotoButton.hidden = true;
 
-      message.textContent = "Open the camera to take another photo.";
+      startButton.hidden = false;
+      startButton.disabled = false;
+
+      showMessage("You can open the camera and take another picture.");
     });
 
-    stopButton.addEventListener("click", () => {
+    sendPhotoButton.addEventListener("click", () => {
+      if (!capturedPhoto) {
+        showMessage("Please capture a picture first.");
+        return;
+      }
+
+      if (!window.opener || window.opener.closed) {
+        showMessage("The DTR window is no longer available.");
+        return;
+      }
+
+      window.opener.postMessage(
+        {
+          type: "TSS_DTR_PROFILE_PICTURE",
+          image: capturedPhoto
+        },
+        PARENT_ORIGIN
+      );
+
+      sendPhotoButton.disabled = true;
+      showMessage("Picture sent to DTR. You may return to the DTR tab.");
+    });
+
+    closeButton.addEventListener("click", () => {
       stopCamera();
+      window.close();
 
-      video.classList.remove("active");
-      canvas.classList.remove("active");
-
-      startButton.hidden = false;
-      captureButton.hidden = true;
-      retakeButton.hidden = true;
-      stopButton.hidden = true;
-
-      message.textContent = "Camera closed.";
+      showMessage("Camera stopped. You may close this tab.");
     });
 
     window.addEventListener("pagehide", stopCamera);
   </script>
-
 </body>
 </html>
