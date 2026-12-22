@@ -86,8 +86,27 @@
       object-fit: cover;
     }
 
+    video {
+      display: none;
+    }
+
     #photoPreview {
       display: none;
+    }
+
+    /* CENTERED CAMERA PLACEHOLDER */
+    .camera-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      color: var(--cream);
+      text-align: center;
+      font-size: 14px;
+      line-height: 1.6;
+      pointer-events: none;
     }
 
     .scan-overlay {
@@ -180,13 +199,26 @@
     </p>
 
     <div class="camera-frame">
-      <video id="cameraVideo" autoplay playsinline muted></video>
 
-      <img id="photoPreview" alt="Captured profile picture">
+      <div id="cameraPlaceholder" class="camera-placeholder">
+        Your camera preview will appear here.
+      </div>
+
+      <video
+        id="cameraVideo"
+        autoplay
+        playsinline
+        muted>
+      </video>
+
+      <img
+        id="photoPreview"
+        alt="Captured profile picture">
 
       <div id="scanOverlay" class="scan-overlay">
         <div class="scan-box"></div>
       </div>
+
     </div>
 
     <canvas id="photoCanvas" class="hidden"></canvas>
@@ -252,6 +284,7 @@
     const title = document.getElementById("cameraTitle");
     const description = document.getElementById("cameraDescription");
     const scanOverlay = document.getElementById("scanOverlay");
+    const cameraPlaceholder = document.getElementById("cameraPlaceholder");
 
     const openButton = document.getElementById("openCameraButton");
     const captureButton = document.getElementById("captureButton");
@@ -260,6 +293,7 @@
     const closeButton = document.getElementById("closeCameraButton");
 
     const photoContext = photoCanvas.getContext("2d");
+
     const qrContext = qrCanvas.getContext("2d", {
       willReadFrequently: true
     });
@@ -273,7 +307,7 @@
       if (cameraMode === "qr") {
 
         title.textContent =
-          attendanceAction === "timeout"
+          attendanceAction.toLowerCase() === "timeout"
             ? "Time Out QR Scanner"
             : "Time In QR Scanner";
 
@@ -302,6 +336,28 @@
     }
 
     // ==========================================
+    // NORMALIZE ATTENDANCE ACTION
+    // ==========================================
+
+    function getNormalizedAttendanceAction() {
+
+      const action = String(attendanceAction)
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z]/g, "");
+
+      if (action === "TIMEIN") {
+        return "TIME_IN";
+      }
+
+      if (action === "TIMEOUT") {
+        return "TIME_OUT";
+      }
+
+      return "";
+    }
+
+    // ==========================================
     // CAMERA CONTROL
     // ==========================================
 
@@ -309,7 +365,7 @@
 
       scanningActive = false;
 
-      if (qrAnimationFrame) {
+      if (qrAnimationFrame !== null) {
         cancelAnimationFrame(qrAnimationFrame);
         qrAnimationFrame = null;
       }
@@ -319,6 +375,7 @@
         cameraStream = null;
       }
 
+      video.pause();
       video.srcObject = null;
     }
 
@@ -341,9 +398,12 @@
         return;
       }
 
-      if (cameraMode === "qr" && typeof window.jsQR !== "function") {
+      if (
+        cameraMode === "qr" &&
+        typeof window.jsQR !== "function"
+      ) {
         setMessage(
-          "QR scanner could not load. Please refresh this page."
+          "QR scanner could not load. Check your internet connection and refresh this page."
         );
         return;
       }
@@ -359,10 +419,16 @@
           audio: false,
           video: {
             facingMode: {
-              ideal: cameraMode === "qr" ? "environment" : "user"
+              ideal: cameraMode === "qr"
+                ? "environment"
+                : "user"
             },
-            width: { ideal: 1280 },
-            height: { ideal: 1280 }
+            width: {
+              ideal: 1280
+            },
+            height: {
+              ideal: 1280
+            }
           }
         });
 
@@ -372,6 +438,7 @@
 
         video.style.display = "block";
         preview.style.display = "none";
+        cameraPlaceholder.style.display = "none";
 
         openButton.classList.add("hidden");
 
@@ -386,9 +453,11 @@
           qrAlreadyDetected = false;
           scanningActive = true;
 
-          setMessage("Scanner ready. Point the camera at the branch QR code.");
+          setMessage(
+            "Scanner ready. Point the camera at the branch QR code."
+          );
 
-          requestAnimationFrame(scanQRCode);
+          qrAnimationFrame = requestAnimationFrame(scanQRCode);
 
         } else {
 
@@ -398,7 +467,9 @@
           retakeButton.classList.add("hidden");
           usePhotoButton.classList.add("hidden");
 
-          setMessage("Camera is ready. Position your face and capture.");
+          setMessage(
+            "Camera is ready. Position your face and capture."
+          );
         }
 
       } catch (error) {
@@ -407,18 +478,23 @@
 
         stopCamera();
 
+        video.style.display = "none";
+        cameraPlaceholder.style.display = "flex";
+
         let errorMessage = "Unable to access your camera.";
 
         if (
           error.name === "NotAllowedError" ||
           error.name === "PermissionDeniedError"
         ) {
+
           errorMessage =
             "Camera permission was denied. Allow camera access in your browser settings.";
 
         } else if (error.name === "NotFoundError") {
 
-          errorMessage = "No camera was found on this device.";
+          errorMessage =
+            "No camera was found on this device.";
 
         } else if (error.name === "NotReadableError") {
 
@@ -461,60 +537,112 @@
       }
 
       if (
-        video.readyState === video.HAVE_ENOUGH_DATA &&
+        video.readyState >= video.HAVE_CURRENT_DATA &&
         video.videoWidth > 0 &&
         video.videoHeight > 0
       ) {
 
-        qrCanvas.width = video.videoWidth;
-        qrCanvas.height = video.videoHeight;
+        try {
 
-        qrContext.drawImage(
-          video,
-          0,
-          0,
-          qrCanvas.width,
-          qrCanvas.height
-        );
+          // Limit processing size while preserving image ratio.
+          const maxDimension = 1280;
 
-        const imageData = qrContext.getImageData(
-          0,
-          0,
-          qrCanvas.width,
-          qrCanvas.height
-        );
+          const scale = Math.min(
+            1,
+            maxDimension / Math.max(
+              video.videoWidth,
+              video.videoHeight
+            )
+          );
 
-        const result = jsQR(
-          imageData.data,
-          imageData.width,
-          imageData.height,
-          {
-            inversionAttempts: "attemptBoth"
+          const scanWidth = Math.round(
+            video.videoWidth * scale
+          );
+
+          const scanHeight = Math.round(
+            video.videoHeight * scale
+          );
+
+          if (
+            qrCanvas.width !== scanWidth ||
+            qrCanvas.height !== scanHeight
+          ) {
+            qrCanvas.width = scanWidth;
+            qrCanvas.height = scanHeight;
           }
-        );
 
-        if (result && result.data) {
+          qrContext.drawImage(
+            video,
+            0,
+            0,
+            scanWidth,
+            scanHeight
+          );
 
-          qrAlreadyDetected = true;
-          scanningActive = false;
+          const imageData = qrContext.getImageData(
+            0,
+            0,
+            scanWidth,
+            scanHeight
+          );
 
-          stopCamera();
+          const result = window.jsQR(
+            imageData.data,
+            imageData.width,
+            imageData.height,
+            {
+              inversionAttempts: "attemptBoth"
+            }
+          );
 
-          setMessage("QR code detected. Sending to DTR...");
+          if (result && result.data) {
 
-          sendQRToDTR(result.data);
+            qrAlreadyDetected = true;
+            scanningActive = false;
 
-          return;
+            stopCamera();
+
+            setMessage(
+              "QR code detected. Sending to DTR..."
+            );
+
+            sendQRToDTR(result.data);
+
+            return;
+          }
+
+        } catch (error) {
+
+          console.error("QR scanning error:", error);
         }
       }
 
       qrAnimationFrame = requestAnimationFrame(scanQRCode);
     }
 
+    // ==========================================
+    // SEND QR RESULT TO DTR
+    // ==========================================
+
     function sendQRToDTR(qrPayload) {
 
       if (!window.opener || window.opener.closed) {
-        setMessage("The DTR page is no longer available.");
+
+        setMessage(
+          "The DTR page is no longer available."
+        );
+
+        return;
+      }
+
+      const normalizedAction = getNormalizedAttendanceAction();
+
+      if (!normalizedAction) {
+
+        setMessage(
+          "Invalid attendance action. Please reopen the scanner from the DTR dashboard."
+        );
+
         return;
       }
 
@@ -523,7 +651,7 @@
         window.opener.postMessage(
           {
             type: "TSS_DTR_QR_SCAN",
-            action: attendanceAction,
+            action: normalizedAction,
             qrPayload: qrPayload
           },
           "*"
@@ -537,7 +665,7 @@
 
       } catch (error) {
 
-        console.error(error);
+        console.error("QR transfer error:", error);
 
         setMessage(
           "Unable to send QR code to DTR. Please try again."
@@ -556,7 +684,11 @@
         !video.videoWidth ||
         !video.videoHeight
       ) {
-        setMessage("Camera is not ready. Please try again.");
+
+        setMessage(
+          "Camera is not ready. Please try again."
+        );
+
         return;
       }
 
@@ -598,6 +730,7 @@
       preview.src = capturedPhoto;
       preview.style.display = "block";
       video.style.display = "none";
+      cameraPlaceholder.style.display = "none";
 
       stopCamera();
 
@@ -605,27 +738,44 @@
       retakeButton.classList.remove("hidden");
       usePhotoButton.classList.remove("hidden");
 
-      setMessage("Photo captured. Review it before using.");
+      setMessage(
+        "Photo captured. Review it before using."
+      );
     }
 
     function retakePhoto() {
 
       capturedPhoto = null;
+
       preview.src = "";
       preview.style.display = "none";
+
+      cameraPlaceholder.style.display = "flex";
 
       openCamera();
     }
 
+    // ==========================================
+    // SEND PROFILE PICTURE TO DTR
+    // ==========================================
+
     function sendPhotoToDTR() {
 
       if (!capturedPhoto) {
-        setMessage("Please capture a photo first.");
+
+        setMessage(
+          "Please capture a photo first."
+        );
+
         return;
       }
 
       if (!window.opener || window.opener.closed) {
-        setMessage("The DTR page is no longer available.");
+
+        setMessage(
+          "The DTR page is no longer available."
+        );
+
         return;
       }
 
@@ -648,7 +798,7 @@
 
       } catch (error) {
 
-        console.error(error);
+        console.error("Photo transfer error:", error);
 
         setMessage(
           "Unable to send the photo. Please try again."
@@ -675,17 +825,39 @@
     // EVENT LISTENERS
     // ==========================================
 
-    openButton.addEventListener("click", openCamera);
+    openButton.addEventListener(
+      "click",
+      openCamera
+    );
 
-    captureButton.addEventListener("click", capturePhoto);
+    captureButton.addEventListener(
+      "click",
+      capturePhoto
+    );
 
-    retakeButton.addEventListener("click", retakePhoto);
+    retakeButton.addEventListener(
+      "click",
+      retakePhoto
+    );
 
-    usePhotoButton.addEventListener("click", sendPhotoToDTR);
+    usePhotoButton.addEventListener(
+      "click",
+      sendPhotoToDTR
+    );
 
-    closeButton.addEventListener("click", closeCameraPage);
+    closeButton.addEventListener(
+      "click",
+      closeCameraPage
+    );
 
-    window.addEventListener("beforeunload", stopCamera);
+    window.addEventListener(
+      "beforeunload",
+      stopCamera
+    );
+
+    // ==========================================
+    // START PAGE
+    // ==========================================
 
     initializeCameraPage();
   </script>
